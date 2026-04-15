@@ -1,11 +1,48 @@
 /**
- * Weixin protocol types (mirrors proto: GetUpdatesReq/Resp, WeixinMessage, SendMessageReq).
- * API uses JSON over HTTP; bytes fields are base64 strings in JSON.
+ * Pailing protocol types (stage-2 minimal migration).
+ * Keep legacy Weixin type names as aliases to avoid breaking upper-layer imports.
  */
 
 /** Common request metadata attached to every CGI request. */
 export interface BaseInfo {
   channel_version?: string;
+}
+
+export const PairingStatus = {
+  WAIT: "wait",
+  SCANNED: "scanned",
+  CONFIRMED: "confirmed",
+  EXPIRED: "expired",
+} as const;
+
+export interface StartPairingReq {
+  bot_type?: string;
+  session_key?: string;
+  force?: boolean;
+}
+
+export interface StartPairingResp {
+  status?: string;
+  pairing_id?: string;
+  qrcode?: string;
+  qrcode_url?: string;
+  qrcode_img_content?: string;
+  message?: string;
+}
+
+export interface PollPairingReq {
+  pairing_id?: string;
+  session_key?: string;
+}
+
+export interface PollPairingResp {
+  status?: string;
+  bot_token?: string;
+  ilink_bot_id?: string;
+  ilink_user_id?: string;
+  baseurl?: string;
+  redirect_host?: string;
+  message?: string;
 }
 
 /** proto: UploadMediaType */
@@ -148,8 +185,8 @@ export interface MessageItem {
   video_item?: VideoItem;
 }
 
-/** Unified message (proto: WeixinMessage). Replaces the old split Message + MessageContent + FullMessage. */
-export interface WeixinMessage {
+/** Unified pailing message. */
+export interface PailingMessage {
   seq?: number;
   message_id?: number;
   from_user_id?: string;
@@ -165,6 +202,7 @@ export interface WeixinMessage {
   item_list?: MessageItem[];
   context_token?: string;
 }
+export type WeixinMessage = PailingMessage;
 
 /** GetUpdates request: bytes fields are base64 strings in JSON. */
 export interface GetUpdatesReq {
@@ -173,6 +211,7 @@ export interface GetUpdatesReq {
   /** Full context buf cached locally; send "" when none (first request or after reset). */
   get_updates_buf?: string;
 }
+export type PullUpdatesReq = GetUpdatesReq;
 
 /** GetUpdates response: bytes fields are base64 strings in JSON. */
 export interface GetUpdatesResp {
@@ -180,7 +219,7 @@ export interface GetUpdatesResp {
   /** Error code returned by the server (e.g. -14 = session timeout). Present when request fails. */
   errcode?: number;
   errmsg?: string;
-  msgs?: WeixinMessage[];
+  msgs?: PailingMessage[];
   /** @deprecated compat only */
   sync_buf?: string;
   /** Full context buf to cache locally and send on next request. */
@@ -188,10 +227,11 @@ export interface GetUpdatesResp {
   /** Server-suggested timeout (ms) for the next getUpdates long-poll. */
   longpolling_timeout_ms?: number;
 }
+export type PullUpdatesResp = GetUpdatesResp;
 
 /** SendMessage request: wraps a single WeixinMessage. */
 export interface SendMessageReq {
-  msg?: WeixinMessage;
+  msg?: PailingMessage;
 }
 
 export interface SendMessageResp {

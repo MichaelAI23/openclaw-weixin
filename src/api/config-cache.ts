@@ -1,3 +1,4 @@
+import type { PailingApiRouting } from "./api-routing.js";
 import { getConfig } from "./api.js";
 
 /** Subset of getConfig fields that we actually need; add new fields here as needed. */
@@ -24,7 +25,7 @@ export class WeixinConfigManager {
   private cache = new Map<string, ConfigCacheEntry>();
 
   constructor(
-    private apiOpts: { baseUrl: string; token?: string },
+    private apiOpts: { baseUrl: string; token?: string; apiRouting?: PailingApiRouting },
     private log: (msg: string) => void,
   ) {}
 
@@ -38,6 +39,7 @@ export class WeixinConfigManager {
       try {
         const resp = await getConfig({
           baseUrl: this.apiOpts.baseUrl,
+          apiRouting: this.apiOpts.apiRouting,
           token: this.apiOpts.token,
           ilinkUserId: userId,
           contextToken,

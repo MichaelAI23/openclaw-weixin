@@ -24,6 +24,10 @@ vi.mock("node:crypto", () => ({
   },
 }));
 
+vi.mock("../auth/accounts.js", () => ({
+  loadConfigRouteTag: vi.fn(() => undefined),
+}));
+
 import { getUpdates, getUploadUrl, sendMessage, getConfig, sendTyping } from "./api.js";
 
 function mockResponse(body: object | string, status = 200, ok = true): Response {
@@ -45,7 +49,8 @@ describe("getUpdates", () => {
     const resp = { ret: 0, msgs: [{ seq: 1 }], get_updates_buf: "buf" };
     mockFetch.mockResolvedValueOnce(mockResponse(resp));
     const result = await getUpdates({
-      baseUrl: "https://api.example.com",
+      baseUrl: "http://127.0.0.1:3000",
+      apiRouting: { apiPathPrefix: "/api/openclaw-channel" },
       get_updates_buf: "old-buf",
       token: "tok",
     });
@@ -53,8 +58,22 @@ describe("getUpdates", () => {
     expect(result.msgs).toHaveLength(1);
     expect(mockFetch).toHaveBeenCalledOnce();
     const [url, opts] = mockFetch.mock.calls[0];
-    expect(url).toContain("ilink/bot/getupdates");
+    expect(url).toBe("http://127.0.0.1:3000/api/openclaw-channel/pull_updates");
     expect(opts.method).toBe("POST");
+  });
+
+  it("joins custom apiPathPrefix and endpoint override into request URL", async () => {
+    mockFetch.mockResolvedValueOnce(mockResponse({ ret: 0, msgs: [] }));
+    await getUpdates({
+      baseUrl: "http://fake.local:9",
+      apiRouting: {
+        apiPathPrefix: "/v1/channel",
+        endpoints: { pull_updates: "inbox/long-poll" },
+      },
+      get_updates_buf: "",
+    });
+    const [url] = mockFetch.mock.calls[0];
+    expect(url).toBe("http://fake.local:9/v1/channel/inbox/long-poll");
   });
 
   it("throws on non-ok response", async () => {
@@ -80,11 +99,14 @@ describe("getUpdates", () => {
     await expect(getUpdates({ baseUrl: "https://api.example.com" })).rejects.toThrow("network error");
   });
 
-  it("adds trailing slash to baseUrl", async () => {
+  it("resolves pull_updates URL from origin-only baseUrl", async () => {
     mockFetch.mockResolvedValueOnce(mockResponse({ ret: 0 }));
-    await getUpdates({ baseUrl: "https://api.example.com" });
+    await getUpdates({
+      baseUrl: "https://api.example.com",
+      apiRouting: { apiPathPrefix: "/api/openclaw-channel" },
+    });
     const [url] = mockFetch.mock.calls[0];
-    expect(url).toContain("https://api.example.com/ilink/bot/getupdates");
+    expect(url).toBe("https://api.example.com/api/openclaw-channel/pull_updates");
   });
 });
 

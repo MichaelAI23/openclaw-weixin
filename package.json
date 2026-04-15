@@ -1,7 +1,7 @@
 {
-  "name": "@tencent-weixin/openclaw-weixin",
+  "name": "@michaelai23/openclaw-pailing",
   "version": "2.1.7",
-  "description": "OpenClaw Weixin channel",
+  "description": "OpenClaw Pailing channel",
   "license": "MIT",
   "author": "Tencent",
   "type": "module",
@@ -41,19 +41,20 @@
       "./index.ts"
     ],
     "channel": {
-      "id": "openclaw-weixin",
-      "label": "openclaw-weixin",
-      "selectionLabel": "openclaw-weixin",
-      "docsPath": "/channels/openclaw-weixin",
-      "docsLabel": "openclaw-weixin",
-      "blurb": "Weixin channel",
+      "id": "openclaw-pailing",
+      "label": "openclaw-pailing",
+      "selectionLabel": "openclaw-pailing",
+      "docsPath": "/channels/openclaw-pailing",
+      "docsLabel": "openclaw-pailing",
+      "blurb": "Pailing channel",
       "order": 75
     },
     "install": {
-      "npmSpec": "@tencent-weixin/openclaw-weixin",
+      "npmSpec": "@michaelai23/openclaw-pailing",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"
     }
   },
-  "ilink_appid": "bot"
+  "ilink_appid": "bot",
+  "packageManager": "pnpm@9.12.0+sha512.4abf725084d7bcbafbd728bfc7bee61f2f791f977fd87542b3579dcb23504d170d46337945e4c66485cd12d588a0c0e570ed9c477e7ccdd8507cf05f3f92eaca"
 }

@@ -5,6 +5,7 @@
  * - /echo <message>         直接回复消息（不经过 AI），并附带通道耗时统计
  * - /toggle-debug           开关 debug 模式，启用后每条 AI 回复追加全链路耗时
  */
+import type { PailingApiRouting } from "../api/api-routing.js";
 import type { WeixinApiOptions } from "../api/api.js";
 import { logger } from "../util/logger.js";
 
@@ -20,6 +21,7 @@ export interface SlashCommandContext {
   to: string;
   contextToken?: string;
   baseUrl: string;
+  apiRouting?: PailingApiRouting;
   token?: string;
   accountId: string;
   log: (msg: string) => void;
@@ -30,6 +32,7 @@ export interface SlashCommandContext {
 async function sendReply(ctx: SlashCommandContext, text: string): Promise<void> {
   const opts: WeixinApiOptions & { contextToken?: string } = {
     baseUrl: ctx.baseUrl,
+    apiRouting: ctx.apiRouting,
     token: ctx.token,
     contextToken: ctx.contextToken,
   };

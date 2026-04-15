@@ -1,3 +1,4 @@
+import type { PailingApiRouting } from "../api/api-routing.js";
 import { logger } from "../util/logger.js";
 import { sendMessageWeixin } from "./send.js";
 
@@ -11,6 +12,7 @@ export async function sendWeixinErrorNotice(params: {
   contextToken: string | undefined;
   message: string;
   baseUrl: string;
+  apiRouting?: PailingApiRouting;
   token?: string;
   errLog: (m: string) => void;
 }): Promise<void> {
@@ -20,6 +22,7 @@ export async function sendWeixinErrorNotice(params: {
   try {
     await sendMessageWeixin({ to: params.to, text: params.message, opts: {
       baseUrl: params.baseUrl,
+      apiRouting: params.apiRouting,
       token: params.token,
       contextToken: params.contextToken,
     }});

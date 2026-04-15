@@ -38,7 +38,11 @@ describe("sendWeixinErrorNotice", () => {
     expect(mockSendMessageWeixin).toHaveBeenCalledWith({
       to: "user1",
       text: "Something went wrong",
-      opts: { baseUrl: "https://api.com", token: "tok", contextToken: "ctx-tok" },
+      opts: expect.objectContaining({
+        baseUrl: "https://api.com",
+        token: "tok",
+        contextToken: "ctx-tok",
+      }),
     });
   });
 

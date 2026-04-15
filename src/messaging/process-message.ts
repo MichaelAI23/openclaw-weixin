@@ -8,6 +8,7 @@ import {
 import { resolvePreferredOpenClawTmpDir } from "openclaw/plugin-sdk/infra-runtime";
 import type { PluginRuntime } from "openclaw/plugin-sdk/core";
 
+import type { PailingApiRouting } from "../api/api-routing.js";
 import { sendTyping } from "../api/api.js";
 import type { WeixinMessage } from "../api/types.js";
 import { MessageItemType, TypingStatus } from "../api/types.js";
@@ -40,6 +41,7 @@ export type ProcessMessageDeps = {
   config: import("openclaw/plugin-sdk/core").OpenClawConfig;
   channelRuntime: PluginRuntime["channel"];
   baseUrl: string;
+  apiRouting?: PailingApiRouting;
   cdnBaseUrl: string;
   token?: string;
   typingTicket?: string;
@@ -85,6 +87,7 @@ export async function processOneMessage(
       to: full.from_user_id ?? "",
       contextToken: full.context_token,
       baseUrl: deps.baseUrl,
+      apiRouting: deps.apiRouting,
       token: deps.token,
       accountId: deps.accountId,
       log: deps.log,
@@ -277,6 +280,7 @@ export async function processOneMessage(
       ? () =>
           sendTyping({
             baseUrl: deps.baseUrl,
+            apiRouting: deps.apiRouting,
             token: deps.token,
             body: {
               ilink_user_id: ctx.To,
@@ -289,6 +293,7 @@ export async function processOneMessage(
       ? () =>
           sendTyping({
             baseUrl: deps.baseUrl,
+            apiRouting: deps.apiRouting,
             token: deps.token,
             body: {
               ilink_user_id: ctx.To,
@@ -354,6 +359,7 @@ export async function processOneMessage(
               );
               await sendMessageWeixin({ to: ctx.To, text, opts: {
                 baseUrl: deps.baseUrl,
+                apiRouting: deps.apiRouting,
                 token: deps.token,
                 contextToken,
               }});
@@ -364,7 +370,7 @@ export async function processOneMessage(
               filePath,
               to: ctx.To,
               text,
-              opts: { baseUrl: deps.baseUrl, token: deps.token, contextToken },
+              opts: { baseUrl: deps.baseUrl, apiRouting: deps.apiRouting, token: deps.token, contextToken },
               cdnBaseUrl: deps.cdnBaseUrl,
             });
             logger.info(`outbound: media sent OK to=${ctx.To}`);
@@ -372,6 +378,7 @@ export async function processOneMessage(
             logger.debug(`outbound: sending text message to=${ctx.To}`);
             await sendMessageWeixin({ to: ctx.To, text, opts: {
               baseUrl: deps.baseUrl,
+              apiRouting: deps.apiRouting,
               token: deps.token,
               contextToken,
             }});
@@ -404,6 +411,7 @@ export async function processOneMessage(
           contextToken,
           message: notice,
           baseUrl: deps.baseUrl,
+          apiRouting: deps.apiRouting,
           token: deps.token,
           errLog: deps.errLog,
         });
@@ -473,7 +481,7 @@ export async function processOneMessage(
         await sendMessageWeixin({
           to: ctx.To,
           text: timingText,
-          opts: { baseUrl: deps.baseUrl, token: deps.token, contextToken },
+          opts: { baseUrl: deps.baseUrl, apiRouting: deps.apiRouting, token: deps.token, contextToken },
         });
         logger.info(`debug-timing: sent OK`);
       } catch (debugErr) {

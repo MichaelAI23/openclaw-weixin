@@ -4,16 +4,20 @@ import { WeixinConfigSchema } from "./config-schema.js";
 describe("WeixinConfigSchema", () => {
   it("parses minimal config with defaults", () => {
     const result = WeixinConfigSchema.parse({});
-    expect(result.baseUrl).toBe("https://ilinkai.weixin.qq.com");
+    expect(result.apiPathPrefix).toBe("/api/openclaw-channel");
     expect(result.cdnBaseUrl).toBe("https://novac2c.cdn.weixin.qq.com/c2c");
   });
 
-  it("accepts custom baseUrl and cdnBaseUrl", () => {
+  it("accepts apiBaseUrl, custom path prefix, and cdnBaseUrl", () => {
     const result = WeixinConfigSchema.parse({
-      baseUrl: "https://custom.api.com",
+      apiBaseUrl: "http://127.0.0.1:3000",
+      apiPathPrefix: "/custom/prefix",
       cdnBaseUrl: "https://custom.cdn.com",
+      endpoints: { pull_updates: "my-pull" },
     });
-    expect(result.baseUrl).toBe("https://custom.api.com");
+    expect(result.apiBaseUrl).toBe("http://127.0.0.1:3000");
+    expect(result.apiPathPrefix).toBe("/custom/prefix");
+    expect(result.endpoints?.pull_updates).toBe("my-pull");
     expect(result.cdnBaseUrl).toBe("https://custom.cdn.com");
   });
 

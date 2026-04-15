@@ -1,6 +1,7 @@
 import type { ChannelAccountSnapshot } from "openclaw/plugin-sdk/channel-contract";
 import type { PluginRuntime } from "openclaw/plugin-sdk/core";
 
+import type { PailingApiRouting } from "../api/api-routing.js";
 import { getUpdates } from "../api/api.js";
 import { WeixinConfigManager } from "../api/config-cache.js";
 import { SESSION_EXPIRED_ERRCODE, pauseSession, getRemainingPauseMs } from "../api/session-guard.js";
@@ -18,6 +19,7 @@ const RETRY_DELAY_MS = 2_000;
 
 export type MonitorWeixinOpts = {
   baseUrl: string;
+  apiRouting?: PailingApiRouting;
   cdnBaseUrl: string;
   token?: string;
   accountId: string;
@@ -38,6 +40,7 @@ export type MonitorWeixinOpts = {
 export async function monitorWeixinProvider(opts: MonitorWeixinOpts): Promise<void> {
   const {
     baseUrl,
+    apiRouting,
     cdnBaseUrl,
     token,
     accountId,
@@ -80,7 +83,7 @@ export async function monitorWeixinProvider(opts: MonitorWeixinOpts): Promise<vo
     aLog.info(`No previous get_updates_buf found, starting fresh`);
   }
 
-  const configManager = new WeixinConfigManager({ baseUrl, token }, log);
+  const configManager = new WeixinConfigManager({ baseUrl, token, apiRouting }, log);
 
   let nextTimeoutMs = longPollTimeoutMs ?? DEFAULT_LONG_POLL_TIMEOUT_MS;
   let consecutiveFailures = 0;
@@ -92,6 +95,7 @@ export async function monitorWeixinProvider(opts: MonitorWeixinOpts): Promise<vo
       );
       const resp = await getUpdates({
         baseUrl,
+        apiRouting,
         token,
         get_updates_buf: getUpdatesBuf,
         timeoutMs: nextTimeoutMs,
@@ -173,6 +177,7 @@ export async function monitorWeixinProvider(opts: MonitorWeixinOpts): Promise<vo
           config,
           channelRuntime,
           baseUrl,
+          apiRouting,
           cdnBaseUrl,
           token,
           typingTicket: cachedConfig.typingTicket,

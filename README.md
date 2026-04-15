@@ -1,8 +1,8 @@
-# WeChat
+# Pailing
 
 [简体中文](./README.zh_CN.md)
 
-OpenClaw's WeChat channel plugin, supporting login authorization via QR code scanning.
+OpenClaw's Pailing channel plugin, supporting login authorization via QR code scanning.
 
 ## Compatibility
 
@@ -23,7 +23,7 @@ Check your version: `openclaw --version`
 ## Quick Install
 
 ```bash
-npx -y @tencent-weixin/openclaw-weixin-cli install
+npx -y @michaelai23/openclaw-pailing-cli install
 ```
 
 ## Manual Installation
@@ -33,19 +33,19 @@ If the quick install doesn't work, follow these steps manually:
 ### 1. Install the plugin
 
 ```bash
-openclaw plugins install "@tencent-weixin/openclaw-weixin"
+openclaw plugins install "@michaelai23/openclaw-pailing"
 ```
 
 ### 2. Enable the plugin
 
 ```bash
-openclaw config set plugins.entries.openclaw-weixin.enabled true
+openclaw config set plugins.entries.openclaw-pailing.enabled true
 ```
 
 ### 3. QR code login
 
 ```bash
-openclaw channels login --channel openclaw-weixin
+openclaw channels login --channel openclaw-pailing
 ```
 
 A QR code will appear in the terminal. Scan it with your phone and confirm the authorization. Once confirmed, the login credentials will be saved locally automatically — no further action is needed.
@@ -56,21 +56,47 @@ A QR code will appear in the terminal. Scan it with your phone and confirm the a
 openclaw gateway restart
 ```
 
-## Adding More WeChat Accounts
+## Adding More Pailing Accounts
 
 ```bash
-openclaw channels login --channel openclaw-weixin
+openclaw channels login --channel openclaw-pailing
 ```
 
-Each QR code login creates a new account entry, supporting multiple WeChat accounts online simultaneously.
+Each QR code login creates a new account entry, supporting multiple Pailing accounts online simultaneously.
 
 ## Multi-Account Context Isolation
 
-By default, DMs can share one session bucket. For **multiple logged-in WeChat accounts**, isolate by account + channel + sender:
+By default, DMs can share one session bucket. For **multiple logged-in Pailing accounts**, isolate by account + channel + sender:
 
 ```bash
 openclaw config set session.dmScope per-account-channel-peer
 ```
+
+## Pailing backend URL configuration
+
+This plugin does **not** assume a Tencent `ilink` host. Point it at the Pailing backend you run (REST today; a tRPC or other gateway can sit in front later).
+
+- Set **`channels.openclaw-pailing.apiBaseUrl`** in `~/.openclaw/openclaw.json` to the API **origin** only (scheme + host + port), for example **`http://127.0.0.1:3000`** for local development.
+- **Optional:** environment variable **`PAILING_API_BASE_URL`** overrides `apiBaseUrl` (handy for local dev without editing the config file).
+- **`channels.openclaw-pailing.apiPathPrefix`** defaults to **`/api/openclaw-channel`**.
+- Request URLs are built as **`apiBaseUrl` + `apiPathPrefix` + "/" + endpoint segment**. Override individual segment names with **`channels.openclaw-pailing.endpoints`** (see schema in `src/config/config-schema.ts`).
+
+Example fragment for `openclaw.json`:
+
+```json
+"channels": {
+  "openclaw-pailing": {
+    "apiBaseUrl": "http://127.0.0.1:3000",
+    "apiPathPrefix": "/api/openclaw-channel",
+    "endpoints": {
+      "pull_updates": "pull_updates",
+      "send_message": "send_message"
+    }
+  }
+}
+```
+
+Default endpoint segments: `start_pairing`, `poll_pairing`, `pull_updates`, `send_message`, `get_config`, `send_typing`, `get_upload_url`.
 
 ## Backend API Protocol
 
@@ -87,13 +113,17 @@ All endpoints use `POST` with JSON request and response bodies. Common request h
 
 ### Endpoint List
 
-| Endpoint | Path | Description |
-|----------|------|-------------|
-| getUpdates | `getupdates` | Long-poll for new messages |
-| sendMessage | `sendmessage` | Send a message (text/image/video/file) |
-| getUploadUrl | `getuploadurl` | Get CDN upload pre-signed URL |
-| getConfig | `getconfig` | Get account config (typing ticket, etc.) |
-| sendTyping | `sendtyping` | Send/cancel typing status indicator |
+Logical names map to URL segments under `apiPathPrefix` (defaults below; configurable via `channels.openclaw-pailing.endpoints`).
+
+| Logical API | Default segment | Description |
+|-------------|----------------|-------------|
+| pull_updates | `pull_updates` | Long-poll for new messages |
+| send_message | `send_message` | Send a message (text/image/video/file) |
+| get_upload_url | `get_upload_url` | Get CDN upload pre-signed URL |
+| get_config | `get_config` | Get account config (typing ticket, etc.) |
+| send_typing | `send_typing` | Send/cancel typing status indicator |
+| start_pairing | `start_pairing` | Start QR pairing |
+| poll_pairing | `poll_pairing` | Poll pairing status |
 
 ### getUpdates
 
@@ -127,7 +157,7 @@ Long-polling endpoint. The server responds when new messages arrive or on timeou
 | `ret` | `number` | Return code, `0` = success |
 | `errcode` | `number?` | Error code (e.g., `-14` = session timeout) |
 | `errmsg` | `string?` | Error description |
-| `msgs` | `WeixinMessage[]` | Message list (structure below) |
+| `msgs` | `PailingMessage[]` | Message list (structure below) |
 | `get_updates_buf` | `string` | New sync cursor to pass in the next request |
 | `longpolling_timeout_ms` | `number?` | Server-suggested long-poll timeout for the next request (ms) |
 
@@ -233,7 +263,7 @@ Send or cancel the typing status indicator.
 
 ### Message Structure
 
-#### WeixinMessage
+#### PailingMessage
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -283,7 +313,7 @@ All media types (image/voice/file/video) are transferred via CDN using AES-128-E
 ## Uninstall
 
 ```bash
-openclaw plugins uninstall @tencent-weixin/openclaw-weixin
+openclaw plugins uninstall @michaelai23/openclaw-pailing
 ```
 
 ## Troubleshooting
@@ -299,14 +329,14 @@ openclaw --version
 Install the legacy plugin line instead:
 
 ```bash
-openclaw plugins install @tencent-weixin/openclaw-weixin@legacy
+openclaw plugins install @michaelai23/openclaw-pailing@legacy
 ```
 
 ### Channel shows "OK" but doesn't connect
 
-Ensure `plugins.entries.openclaw-weixin.enabled` is `true` in `~/.openclaw/openclaw.json`:
+Ensure `plugins.entries.openclaw-pailing.enabled` is `true` in `~/.openclaw/openclaw.json`:
 
 ```bash
-openclaw config set plugins.entries.openclaw-weixin.enabled true
+openclaw config set plugins.entries.openclaw-pailing.enabled true
 openclaw gateway restart
 ```

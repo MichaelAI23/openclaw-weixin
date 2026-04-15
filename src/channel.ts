@@ -10,9 +10,10 @@ import {
   saveWeixinAccount,
   listWeixinAccountIds,
   resolveWeixinAccount,
+  resolvePailingApiOrigin,
+  resolvePailingChannelRouting,
   triggerWeixinChannelReload,
   clearStaleAccountsForUserId,
-  DEFAULT_BASE_URL,
 } from "./auth/accounts.js";
 import type { ResolvedWeixinAccount } from "./auth/accounts.js";
 import { assertSessionActive } from "./api/session-guard.js";
@@ -41,7 +42,7 @@ function isRemoteUrl(mediaUrl: string): boolean {
   return mediaUrl.startsWith("http://") || mediaUrl.startsWith("https://");
 }
 
-const MEDIA_OUTBOUND_TEMP_DIR = path.join(resolvePreferredOpenClawTmpDir(), "weixin/media/outbound-temp");
+const MEDIA_OUTBOUND_TEMP_DIR = path.join(resolvePreferredOpenClawTmpDir(), "pailing/media/outbound-temp");
 
 /** Resolve any local path scheme to an absolute filesystem path. */
 function resolveLocalPath(mediaUrl: string): string {
@@ -68,7 +69,7 @@ function resolveOutboundAccountId(
 
   if (allIds.length === 0) {
     throw new Error(
-      `weixin: no accounts registered — run \`openclaw channels login --channel openclaw-weixin\``,
+      `pailing: no accounts registered — run \`openclaw channels login --channel openclaw-pailing\``,
     );
   }
 
@@ -90,14 +91,14 @@ function resolveOutboundAccountId(
       `resolveOutboundAccountId: ambiguous — ${matched.length} accounts matched for to=${to}: ${matched.join(", ")}`,
     );
     throw new Error(
-      `weixin: ambiguous account for to=${to} ` +
+      `pailing: ambiguous account for to=${to} ` +
       `(${matched.length} accounts have active sessions with this recipient: ${matched.join(", ")}). ` +
       `Specify accountId in the delivery config to disambiguate.`,
     );
   }
 
   throw new Error(
-    `weixin: cannot determine which account to use for to=${to} ` +
+    `pailing: cannot determine which account to use for to=${to} ` +
     `(${allIds.length} accounts registered, none has an active session with this recipient). ` +
     `Specify accountId in the delivery config, or ensure the recipient has recently messaged the bot.`,
   );
@@ -116,7 +117,7 @@ async function sendWeixinOutbound(params: {
   assertSessionActive(account.accountId);
   if (!account.configured) {
     aLog.error(`sendWeixinOutbound: account not configured`);
-    throw new Error("weixin not configured: please run `openclaw channels login --channel openclaw-weixin`");
+    throw new Error("pailing not configured: please run `openclaw channels login --channel openclaw-pailing`");
   }
   if (!params.contextToken) {
     aLog.warn(`sendWeixinOutbound: contextToken missing for to=${params.to}, sending without context`);
@@ -126,20 +127,21 @@ async function sendWeixinOutbound(params: {
   const filteredText = f.feed(rawText) + f.flush();
   const result = await sendMessageWeixin({ to: params.to, text: filteredText, opts: {
     baseUrl: account.baseUrl,
+    apiRouting: account.apiRouting,
     token: account.token,
     contextToken: params.contextToken,
   }});
-  return { channel: "openclaw-weixin", messageId: result.messageId };
+  return { channel: "openclaw-pailing", messageId: result.messageId };
 }
 
 export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
-  id: "openclaw-weixin",
+  id: "openclaw-pailing",
   meta: {
-    id: "openclaw-weixin",
-    label: "openclaw-weixin",
-    selectionLabel: "openclaw-weixin (long-poll)",
-    docsPath: "/channels/openclaw-weixin",
-    docsLabel: "openclaw-weixin",
+    id: "openclaw-pailing",
+    label: "openclaw-pailing",
+    selectionLabel: "openclaw-pailing (long-poll)",
+    docsPath: "/channels/openclaw-pailing",
+    docsLabel: "openclaw-pailing",
     blurb: "getUpdates long-poll upstream, sendMessage downstream; token auth.",
     order: 75,
   },
@@ -163,7 +165,7 @@ export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
   },
   messaging: {
     targetResolver: {
-      // Weixin user IDs always end with @im.wechat; treat as direct IDs, skip directory lookup.
+      // Pailing user IDs always end with @im.wechat; treat as direct IDs, skip directory lookup.
       looksLikeId: (raw) => raw.endsWith("@im.wechat"),
     },
   },
@@ -172,11 +174,11 @@ export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
       "To send an image or file to the current user, use the message tool with action='send' and set 'media' to a local file path or a remote URL. You do not need to specify 'to' — the current conversation recipient is used automatically.",
       "When the user asks you to find an image from the web, use a web search or browser tool to find a suitable image URL, then send it using the message tool with 'media' set to that HTTPS image URL — do NOT download the image first.",
       "IMPORTANT: When generating or saving a file to send, always use an absolute path (e.g. /tmp/photo.png), never a relative path like ./photo.png. Relative paths cannot be resolved and the file will not be delivered.",
-      "IMPORTANT: When creating a cron job (scheduled task) for the current Weixin user, you MUST set delivery.to to the user's Weixin ID (the xxx@im.wechat address from the current conversation) AND set delivery.accountId to the current AccountId. Without an explicit 'to', the cron delivery will fail with 'requires target'. Without an explicit 'accountId', the message may be sent from the wrong bot account. Example: delivery: { mode: 'announce', channel: 'openclaw-weixin', to: '<current_user_id@im.wechat>', accountId: '<current_AccountId>' }.",
+      "IMPORTANT: When creating a cron job (scheduled task) for the current Pailing user, you MUST set delivery.to to the user's Pailing ID (the xxx@im.wechat address from the current conversation) AND set delivery.accountId to the current AccountId. Without an explicit 'to', the cron delivery will fail with 'requires target'. Without an explicit 'accountId', the message may be sent from the wrong bot account. Example: delivery: { mode: 'announce', channel: 'openclaw-pailing', to: '<current_user_id@im.wechat>', accountId: '<current_AccountId>' }.",
       "IMPORTANT: When outputting a MEDIA: directive to send a file, the MEDIA: tag MUST be on its own line — never inline with other text. Correct:\nSome text here\nMEDIA:/path/to/file.mp4\nIncorrect: Some text here MEDIA:/path/to/file.mp4",
     ],
   },
-  reload: { configPrefixes: ["channels.openclaw-weixin"] },
+  reload: { configPrefixes: ["channels.openclaw-pailing"] },
   config: {
     listAccountIds: (cfg) => listWeixinAccountIds(cfg),
     resolveAccount: (cfg, accountId) => resolveWeixinAccount(cfg, accountId),
@@ -210,7 +212,7 @@ export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
       if (!account.configured) {
         aLog.error(`sendMedia: account not configured`);
         throw new Error(
-          "weixin not configured: please run `openclaw channels login --channel openclaw-weixin`",
+          "pailing not configured: please run `openclaw channels login --channel openclaw-pailing`",
         );
       }
 
@@ -231,10 +233,10 @@ export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
           filePath,
           to: ctx.to,
           text: ctx.text ?? "",
-          opts: { baseUrl: account.baseUrl, token: account.token, contextToken },
+          opts: { baseUrl: account.baseUrl, apiRouting: account.apiRouting, token: account.token, contextToken },
           cdnBaseUrl: account.cdnBaseUrl,
         });
-        return { channel: "openclaw-weixin", messageId: result.messageId };
+        return { channel: "openclaw-pailing", messageId: result.messageId };
       }
 
       const result = await sendWeixinOutbound({
@@ -277,10 +279,11 @@ export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
         runtime?.log?.(msg);
       };
 
-      log(`正在启动微信扫码登录...`);
+      log(`正在启动拍灵扫码登录...`);
       const startResult: WeixinQrStartResult = await startWeixinLoginWithQr({
         accountId: account.accountId,
         apiBaseUrl: account.baseUrl,
+        apiRouting: account.apiRouting,
         botType: DEFAULT_ILINK_BOT_TYPE,
         verbose: Boolean(verbose),
       });
@@ -293,7 +296,7 @@ export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
         throw new Error(startResult.message);
       }
 
-      log(`\n使用微信扫描以下二维码，以完成连接：\n`);
+      log(`\n使用拍灵扫描以下二维码，以完成连接：\n`);
       try {
         const qrcodeterminal = await import("qrcode-terminal");
         await new Promise<void>((resolve) => {
@@ -318,6 +321,7 @@ export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
       const waitResult: WeixinQrWaitResult = await waitForWeixinLogin({
         sessionKey: startResult.sessionKey,
         apiBaseUrl: account.baseUrl,
+        apiRouting: account.apiRouting,
         timeoutMs: loginTimeoutMs,
         verbose: Boolean(verbose),
         botType: DEFAULT_ILINK_BOT_TYPE,
@@ -338,7 +342,7 @@ export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
             clearStaleAccountsForUserId(normalizedId, waitResult.userId, clearContextTokensForAccount);
           }
           void triggerWeixinChannelReload();
-          log(`\n✅ 与微信连接成功！`);
+          log(`\n✅ 与拍灵连接成功！`);
         } catch (err) {
           logger.error(
             `auth.login: failed to save account data accountId=${waitResult.accountId} err=${String(err)}`,
@@ -365,7 +369,7 @@ export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
       const aLog = logger.withAccount(account.accountId);
       aLog.debug(`about to call monitorWeixinProvider`);
       restoreContextTokens(account.accountId);
-      aLog.info(`starting weixin webhook`);
+      aLog.info(`starting pailing webhook`);
 
       ctx.setStatus?.({
         accountId: account.accountId,
@@ -377,20 +381,21 @@ export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
       if (!account.configured) {
         aLog.error(`account not configured`);
         ctx.log?.error?.(
-          `[${account.accountId}] weixin not logged in — run: openclaw channels login --channel openclaw-weixin`,
+          `[${account.accountId}] pailing not logged in — run: openclaw channels login --channel openclaw-pailing`,
         );
         ctx.setStatus?.({ accountId: account.accountId, running: false });
-        throw new Error("weixin not configured: missing token");
+        throw new Error("pailing not configured: missing token");
       }
 
-      ctx.log?.info?.(`[${account.accountId}] starting weixin provider (${DEFAULT_BASE_URL})`);
+      ctx.log?.info?.(`[${account.accountId}] starting pailing provider (${account.baseUrl})`);
 
       const logPath = aLog.getLogFilePath();
-      ctx.log?.info?.(`[${account.accountId}] weixin logs: ${logPath}`);
+      ctx.log?.info?.(`[${account.accountId}] pailing logs: ${logPath}`);
 
       const { monitorWeixinProvider } = await import("./monitor/monitor.js");
       return monitorWeixinProvider({
         baseUrl: account.baseUrl,
+        apiRouting: account.apiRouting,
         cdnBaseUrl: account.cdnBaseUrl,
         token: account.token,
         accountId: account.accountId,
@@ -401,11 +406,14 @@ export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
       });
     },
     loginWithQrStart: async ({ accountId, force, timeoutMs, verbose }) => {
-      // For re-login: use saved baseUrl from account data; fall back to default for new accounts.
-      const savedBaseUrl = accountId ? loadWeixinAccount(accountId)?.baseUrl?.trim() : "";
+      const { loadConfig } = await import("openclaw/plugin-sdk/config-runtime");
+      const cfg = loadConfig();
+      const apiBaseOrigin = resolvePailingApiOrigin(cfg, accountId ?? undefined);
+      const routing = resolvePailingChannelRouting(cfg, accountId);
       const result: WeixinQrStartResult = await startWeixinLoginWithQr({
         accountId: accountId ?? undefined,
-        apiBaseUrl: savedBaseUrl || DEFAULT_BASE_URL,
+        apiBaseUrl: apiBaseOrigin,
+        apiRouting: routing,
         botType: DEFAULT_ILINK_BOT_TYPE,
         force,
         timeoutMs,
@@ -421,12 +429,14 @@ export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
     loginWithQrWait: async (params) => {
       // sessionKey is forwarded by the client after loginWithQrStart (runtime param extension).
       const sessionKey = (params as { sessionKey?: string }).sessionKey || params.accountId || "";
-      const savedBaseUrl = params.accountId
-        ? loadWeixinAccount(params.accountId)?.baseUrl?.trim()
-        : "";
+      const { loadConfig } = await import("openclaw/plugin-sdk/config-runtime");
+      const cfg = loadConfig();
+      const apiBaseOrigin = resolvePailingApiOrigin(cfg, params.accountId ?? undefined);
+      const routing = resolvePailingChannelRouting(cfg, params.accountId);
       const result: WeixinQrWaitResult = await waitForWeixinLogin({
         sessionKey,
-        apiBaseUrl: savedBaseUrl || DEFAULT_BASE_URL,
+        apiBaseUrl: apiBaseOrigin,
+        apiRouting: routing,
         timeoutMs: params.timeoutMs,
       });
 

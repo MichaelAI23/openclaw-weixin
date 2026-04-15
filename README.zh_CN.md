@@ -1,8 +1,8 @@
-# 微信
+# 拍灵
 
 [English](./README.md)
 
-OpenClaw 的微信渠道插件，支持通过扫码完成登录授权。
+OpenClaw 的拍灵渠道插件，支持通过扫码完成登录授权。
 
 ## 兼容性
 
@@ -22,7 +22,7 @@ OpenClaw 的微信渠道插件，支持通过扫码完成登录授权。
 ## 一键安装
 
 ```bash
-npx -y @tencent-weixin/openclaw-weixin-cli install
+npx -y @michaelai23/openclaw-pailing-cli install
 ```
 
 ## 手动安装
@@ -32,19 +32,19 @@ npx -y @tencent-weixin/openclaw-weixin-cli install
 ### 1. 安装插件
 
 ```bash
-openclaw plugins install "@tencent-weixin/openclaw-weixin"
+openclaw plugins install "@michaelai23/openclaw-pailing"
 ```
 
 ### 2. 启用插件
 
 ```bash
-openclaw config set plugins.entries.openclaw-weixin.enabled true
+openclaw config set plugins.entries.openclaw-pailing.enabled true
 ```
 
 ### 3. 扫码登录
 
 ```bash
-openclaw channels login --channel openclaw-weixin
+openclaw channels login --channel openclaw-pailing
 ```
 
 终端会显示一个二维码，用手机扫码并在手机上确认授权。确认后，登录凭证会自动保存到本地，无需额外操作。
@@ -55,21 +55,47 @@ openclaw channels login --channel openclaw-weixin
 openclaw gateway restart
 ```
 
-## 添加更多微信账号
+## 添加更多拍灵账号
 
 ```bash
-openclaw channels login --channel openclaw-weixin
+openclaw channels login --channel openclaw-pailing
 ```
 
-每次扫码登录都会创建一个新的账号条目，支持多个微信号同时在线。
+每次扫码登录都会创建一个新的账号条目，支持多个拍灵号同时在线。
 
 ## 多账号上下文隔离
 
-默认情况下，私聊可能共用同一会话桶。**多个微信号同时登录**时，建议按「账号 + 渠道 + 对端」隔离：
+默认情况下，私聊可能共用同一会话桶。**多个拍灵号同时登录**时，建议按「账号 + 渠道 + 对端」隔离：
 
 ```bash
 openclaw config set session.dmScope per-account-channel-peer
 ```
+
+## 与拍灵后端对接（URL 配置）
+
+本插件**不**假设腾讯 `ilink` 网关；你需要把请求指向自己部署的拍灵后端（当前为 REST；后续也可在前面加 tRPC 等网关）。
+
+- 在 `~/.openclaw/openclaw.json` 中设置 **`channels.openclaw-pailing.apiBaseUrl`**，填写 API **源站**（仅 `scheme://host:port`），本地开发示例：**`http://127.0.0.1:3000`**。
+- **可选：** 环境变量 **`PAILING_API_BASE_URL`** 会覆盖 `apiBaseUrl`，便于本地开发不改配置文件。
+- **`channels.openclaw-pailing.apiPathPrefix`** 默认为 **`/api/openclaw-channel`**。
+- 实际请求 URL 为 **`apiBaseUrl` + `apiPathPrefix` + "/" + 端点段名**。可在 **`channels.openclaw-pailing.endpoints`** 中单独覆盖各逻辑端点（字段定义见 `src/config/config-schema.ts`）。
+
+`openclaw.json` 示例片段：
+
+```json
+"channels": {
+  "openclaw-pailing": {
+    "apiBaseUrl": "http://127.0.0.1:3000",
+    "apiPathPrefix": "/api/openclaw-channel",
+    "endpoints": {
+      "pull_updates": "pull_updates",
+      "send_message": "send_message"
+    }
+  }
+}
+```
+
+默认端点段名：`start_pairing`、`poll_pairing`、`pull_updates`、`send_message`、`get_config`、`send_typing`、`get_upload_url`。
 
 ## 后端 API 协议
 
@@ -86,13 +112,17 @@ openclaw config set session.dmScope per-account-channel-peer
 
 ### 接口列表
 
-| 接口 | 路径 | 说明 |
-|------|------|------|
-| getUpdates | `getupdates` | 长轮询获取新消息 |
-| sendMessage | `sendmessage` | 发送消息（文本/图片/视频/文件） |
-| getUploadUrl | `getuploadurl` | 获取 CDN 上传预签名 URL |
-| getConfig | `getconfig` | 获取账号配置（typing ticket 等） |
-| sendTyping | `sendtyping` | 发送/取消输入状态指示 |
+以下为逻辑名与默认 URL 段名（均拼在 `apiPathPrefix` 之后，可通过 `endpoints` 覆盖）。
+
+| 逻辑 API | 默认段名 | 说明 |
+|----------|----------|------|
+| pull_updates | `pull_updates` | 长轮询获取新消息 |
+| send_message | `send_message` | 发送消息（文本/图片/视频/文件） |
+| get_upload_url | `get_upload_url` | 获取 CDN 上传预签名 URL |
+| get_config | `get_config` | 获取账号配置（typing ticket 等） |
+| send_typing | `send_typing` | 发送/取消输入状态指示 |
+| start_pairing | `start_pairing` | 发起扫码配对 |
+| poll_pairing | `poll_pairing` | 轮询配对状态 |
 
 ### getUpdates
 
@@ -126,7 +156,7 @@ openclaw config set session.dmScope per-account-channel-peer
 | `ret` | `number` | 返回码，`0` = 成功 |
 | `errcode` | `number?` | 错误码（如 `-14` = 会话超时） |
 | `errmsg` | `string?` | 错误描述 |
-| `msgs` | `WeixinMessage[]` | 消息列表（结构见下方） |
+| `msgs` | `PailingMessage[]` | 消息列表（结构见下方） |
 | `get_updates_buf` | `string` | 新的同步游标，下次请求时回传 |
 | `longpolling_timeout_ms` | `number?` | 服务端建议的下次长轮询超时（ms） |
 
@@ -232,7 +262,7 @@ openclaw config set session.dmScope per-account-channel-peer
 
 ### 消息结构
 
-#### WeixinMessage
+#### PailingMessage
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
@@ -282,7 +312,7 @@ openclaw config set session.dmScope per-account-channel-peer
 ## 卸载
 
 ```bash
-openclaw plugins uninstall @tencent-weixin/openclaw-weixin
+openclaw plugins uninstall @michaelai23/openclaw-pailing
 ```
 
 ## 故障排查
@@ -298,14 +328,14 @@ openclaw --version
 安装旧版插件线：
 
 ```bash
-openclaw plugins install @tencent-weixin/openclaw-weixin@legacy
+openclaw plugins install @michaelai23/openclaw-pailing@legacy
 ```
 
 ### Channel 显示 "OK" 但未连接
 
-确保 `~/.openclaw/openclaw.json` 中 `plugins.entries.openclaw-weixin.enabled` 为 `true`：
+确保 `~/.openclaw/openclaw.json` 中 `plugins.entries.openclaw-pailing.enabled` 为 `true`：
 
 ```bash
-openclaw config set plugins.entries.openclaw-weixin.enabled true
+openclaw config set plugins.entries.openclaw-pailing.enabled true
 openclaw gateway restart
 ```

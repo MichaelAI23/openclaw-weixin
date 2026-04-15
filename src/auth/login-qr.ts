@@ -1,41 +1,44 @@
 import { randomUUID } from "node:crypto";
 
-import { apiGetFetch } from "../api/api.js";
+import type { PailingApiRouting } from "../api/api-routing.js";
+import { pollPairing, startPairing } from "../api/api.js";
 import { logger } from "../util/logger.js";
 import { redactToken } from "../util/redact.js";
 
 type ActiveLogin = {
   sessionKey: string;
+  pairingId?: string;
   id: string;
   qrcode: string;
   qrcodeUrl: string;
   startedAt: number;
   botToken?: string;
-  status?: "wait" | "scaned" | "confirmed" | "expired" | "scaned_but_redirect";
+  status?: "wait" | "scaned" | "scanned" | "confirmed" | "expired" | "scaned_but_redirect";
   error?: string;
-  /** The current effective polling base URL; may be updated on IDC redirect. */
+  /** The current effective polling API origin; may be updated on redirect. */
   currentApiBaseUrl?: string;
+  apiRouting?: PailingApiRouting;
 };
 
 const ACTIVE_LOGIN_TTL_MS = 5 * 60_000;
-/** Client-side timeout for the long-poll get_qrcode_status request. */
+/** Client-side timeout for the long-poll poll_pairing request. */
 const QR_LONG_POLL_TIMEOUT_MS = 35_000;
 
-/** Default `bot_type` for ilink get_bot_qrcode / get_qrcode_status (this channel build). */
+/** Default `bot_type` for pairing start (channel build). */
 export const DEFAULT_ILINK_BOT_TYPE = "3";
-
-/** Fixed API base URL for all QR code requests. */
-const FIXED_BASE_URL = "https://ilinkai.weixin.qq.com";
 
 const activeLogins = new Map<string, ActiveLogin>();
 
 interface QRCodeResponse {
-  qrcode: string;
-  qrcode_img_content: string;
+  pairing_id?: string;
+  qrcode?: string;
+  qrcode_url?: string;
+  qrcode_img_content?: string;
+  message?: string;
 }
 
 interface StatusResponse {
-  status: "wait" | "scaned" | "confirmed" | "expired" | "scaned_but_redirect";
+  status: "wait" | "scaned" | "scanned" | "confirmed" | "expired" | "scaned_but_redirect";
   bot_token?: string;
   ilink_bot_id?: string;
   baseurl?: string;
@@ -58,36 +61,43 @@ function purgeExpiredLogins(): void {
   }
 }
 
-async function fetchQRCode(apiBaseUrl: string, botType: string): Promise<QRCodeResponse> {
+async function fetchQRCode(
+  apiBaseUrl: string,
+  botType: string,
+  apiRouting?: PailingApiRouting,
+): Promise<QRCodeResponse> {
   logger.info(`Fetching QR code from: ${apiBaseUrl} bot_type=${botType}`);
-  const rawText = await apiGetFetch({
+  return await startPairing({
     baseUrl: apiBaseUrl,
-    endpoint: `ilink/bot/get_bot_qrcode?bot_type=${encodeURIComponent(botType)}`,
-    label: "fetchQRCode",
+    apiRouting,
+    body: { bot_type: botType },
   });
-  return JSON.parse(rawText) as QRCodeResponse;
 }
 
-async function pollQRStatus(apiBaseUrl: string, qrcode: string): Promise<StatusResponse> {
-  logger.debug(`Long-poll QR status from: ${apiBaseUrl} qrcode=***`);
+async function pollQRStatus(
+  apiBaseUrl: string,
+  apiRouting: PailingApiRouting | undefined,
+  params: { pairingId?: string; sessionKey: string },
+): Promise<StatusResponse> {
+  logger.debug(`Long-poll QR status from: ${apiBaseUrl} pairing=***`);
   try {
-    const rawText = await apiGetFetch({
+    const resp = await pollPairing({
       baseUrl: apiBaseUrl,
-      endpoint: `ilink/bot/get_qrcode_status?qrcode=${encodeURIComponent(qrcode)}`,
+      apiRouting,
+      body: { pairing_id: params.pairingId, session_key: params.sessionKey },
       timeoutMs: QR_LONG_POLL_TIMEOUT_MS,
-      label: "pollQRStatus",
     });
-    logger.debug(`pollQRStatus: body=${rawText.substring(0, 200)}`);
-    return JSON.parse(rawText) as StatusResponse;
+    return { ...resp, status: (resp.status ?? "wait") as StatusResponse["status"] };
   } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
-      logger.debug(`pollQRStatus: client-side timeout after ${QR_LONG_POLL_TIMEOUT_MS}ms, returning wait`);
-      return { status: "wait" };
-    }
     // 网关超时（如 Cloudflare 524）或其他网络错误，视为等待状态继续轮询
     logger.warn(`pollQRStatus: network/gateway error, will retry: ${String(err)}`);
     return { status: "wait" };
   }
+}
+
+function normalizeQrStatus(status: StatusResponse["status"]): "wait" | "scanned" | "confirmed" | "expired" | "scaned_but_redirect" {
+  if (status === "scaned") return "scanned";
+  return status;
 }
 
 export type WeixinQrStartResult = {
@@ -112,6 +122,7 @@ export async function startWeixinLoginWithQr(opts: {
   force?: boolean;
   accountId?: string;
   apiBaseUrl: string;
+  apiRouting?: PailingApiRouting;
   botType?: string;
 }): Promise<WeixinQrStartResult> {
   const sessionKey = opts.accountId || randomUUID();
@@ -122,38 +133,53 @@ export async function startWeixinLoginWithQr(opts: {
   if (!opts.force && existing && isLoginFresh(existing) && existing.qrcodeUrl) {
     return {
       qrcodeUrl: existing.qrcodeUrl,
-      message: "二维码已就绪，请使用微信扫描。",
+      message: "二维码已就绪，请使用拍灵扫描。",
       sessionKey,
     };
   }
 
   try {
     const botType = opts.botType || DEFAULT_ILINK_BOT_TYPE;
-    logger.info(`Starting Weixin login with bot_type=${botType}`);
+    logger.info(`Starting Pailing login with bot_type=${botType}`);
 
-    const qrResponse = await fetchQRCode(FIXED_BASE_URL, botType);
+    const qrResponse = await startPairing({
+      baseUrl: opts.apiBaseUrl,
+      apiRouting: opts.apiRouting,
+      body: { bot_type: botType, session_key: sessionKey, force: opts.force },
+    });
+    const qrcode = qrResponse.qrcode ?? qrResponse.pairing_id ?? "";
+    const qrcodeUrl = qrResponse.qrcode_url ?? qrResponse.qrcode_img_content ?? "";
+    if (!qrcode || !qrcodeUrl) {
+      return {
+        message: qrResponse.message ?? "Failed to start pairing: missing qrcode payload",
+        sessionKey,
+      };
+    }
     logger.info(
-      `QR code received, qrcode=${redactToken(qrResponse.qrcode)} imgContentLen=${qrResponse.qrcode_img_content?.length ?? 0}`,
+      `QR code received, qrcode=${redactToken(qrcode)} imgContentLen=${qrcodeUrl.length}`,
     );
-    logger.info(`二维码链接: ${qrResponse.qrcode_img_content}`);
+    logger.info(`二维码链接: ${qrcodeUrl}`);
 
     const login: ActiveLogin = {
       sessionKey,
       id: randomUUID(),
-      qrcode: qrResponse.qrcode,
-      qrcodeUrl: qrResponse.qrcode_img_content,
+      pairingId: qrResponse.pairing_id,
+      qrcode,
+      qrcodeUrl,
       startedAt: Date.now(),
+      currentApiBaseUrl: opts.apiBaseUrl,
+      apiRouting: opts.apiRouting,
     };
 
     activeLogins.set(sessionKey, login);
 
     return {
-      qrcodeUrl: qrResponse.qrcode_img_content,
-      message: "使用微信扫描以下二维码，以完成连接。",
+      qrcodeUrl,
+      message: "使用拍灵扫描以下二维码，以完成连接。",
       sessionKey,
     };
   } catch (err) {
-    logger.error(`Failed to start Weixin login: ${String(err)}`);
+    logger.error(`Failed to start Pailing login: ${String(err)}`);
     return {
       message: `Failed to start login: ${String(err)}`,
       sessionKey,
@@ -168,6 +194,7 @@ export async function waitForWeixinLogin(opts: {
   verbose?: boolean;
   sessionKey: string;
   apiBaseUrl: string;
+  apiRouting?: PailingApiRouting;
   botType?: string;
 }): Promise<WeixinQrWaitResult> {
   let activeLogin = activeLogins.get(opts.sessionKey);
@@ -194,27 +221,31 @@ export async function waitForWeixinLogin(opts: {
   let scannedPrinted = false;
   let qrRefreshCount = 1;
 
-  // Initialize the effective polling base URL; may be updated on IDC redirect.
-  activeLogin.currentApiBaseUrl = FIXED_BASE_URL;
+  activeLogin.currentApiBaseUrl = activeLogin.currentApiBaseUrl ?? opts.apiBaseUrl;
+  activeLogin.apiRouting = activeLogin.apiRouting ?? opts.apiRouting;
 
   logger.info("Starting to poll QR code status...");
 
   while (Date.now() < deadline) {
     try {
-      const currentBaseUrl = activeLogin.currentApiBaseUrl ?? FIXED_BASE_URL;
-      const statusResponse = await pollQRStatus(currentBaseUrl, activeLogin.qrcode);
+      const currentBaseUrl = activeLogin.currentApiBaseUrl ?? opts.apiBaseUrl;
+      const statusResponse = await pollQRStatus(currentBaseUrl, activeLogin.apiRouting, {
+        pairingId: activeLogin.pairingId,
+        sessionKey: activeLogin.sessionKey,
+      });
       logger.debug(`pollQRStatus: status=${statusResponse.status} hasBotToken=${Boolean(statusResponse.bot_token)} hasBotId=${Boolean(statusResponse.ilink_bot_id)}`);
-      activeLogin.status = statusResponse.status;
+      const normalizedStatus = normalizeQrStatus(statusResponse.status);
+      activeLogin.status = normalizedStatus;
 
-      switch (statusResponse.status) {
+      switch (normalizedStatus) {
         case "wait":
           if (opts.verbose) {
             process.stdout.write(".");
           }
           break;
-        case "scaned":
+        case "scanned":
           if (!scannedPrinted) {
-            process.stdout.write("\n👀 已扫码，在微信继续操作...\n");
+            process.stdout.write("\n👀 已扫码，请在拍灵继续操作...\n");
             scannedPrinted = true;
           }
           break;
@@ -238,22 +269,27 @@ export async function waitForWeixinLogin(opts: {
 
           try {
             const botType = opts.botType || DEFAULT_ILINK_BOT_TYPE;
-            const qrResponse = await fetchQRCode(FIXED_BASE_URL, botType);
-            activeLogin.qrcode = qrResponse.qrcode;
-            activeLogin.qrcodeUrl = qrResponse.qrcode_img_content;
+            const qrResponse = await fetchQRCode(
+              activeLogin.currentApiBaseUrl ?? opts.apiBaseUrl,
+              botType,
+              activeLogin.apiRouting,
+            );
+            activeLogin.pairingId = qrResponse.pairing_id;
+            activeLogin.qrcode = qrResponse.qrcode ?? qrResponse.pairing_id ?? activeLogin.qrcode;
+            activeLogin.qrcodeUrl = qrResponse.qrcode_url ?? qrResponse.qrcode_img_content ?? activeLogin.qrcodeUrl;
             activeLogin.startedAt = Date.now();
             scannedPrinted = false;
-            logger.info(`waitForWeixinLogin: new QR code obtained qrcode=${redactToken(qrResponse.qrcode)}`);
+            logger.info(`waitForWeixinLogin: new QR code obtained qrcode=${redactToken(activeLogin.qrcode)}`);
             process.stdout.write(`🔄 新二维码已生成，请重新扫描\n\n`);
             try {
               const qrterm = await import("qrcode-terminal");
-              qrterm.default.generate(qrResponse.qrcode_img_content, { small: true });
+              qrterm.default.generate(activeLogin.qrcodeUrl, { small: true });
               process.stdout.write(`如果二维码未能成功展示，请用浏览器打开以下链接扫码：\n`);
-              process.stdout.write(`${qrResponse.qrcode_img_content}\n`);
+              process.stdout.write(`${activeLogin.qrcodeUrl}\n`);
             } catch {
               process.stdout.write(`二维码未加载成功，请用浏览器打开以下链接扫码：\n`);
-              process.stdout.write(`${qrResponse.qrcode_img_content}\n`);
-            }          
+              process.stdout.write(`${activeLogin.qrcodeUrl}\n`);
+            }
           } catch (refreshErr) {
             logger.error(`waitForWeixinLogin: failed to refresh QR code: ${String(refreshErr)}`);
             activeLogins.delete(opts.sessionKey);
@@ -298,7 +334,7 @@ export async function waitForWeixinLogin(opts: {
             accountId: statusResponse.ilink_bot_id,
             baseUrl: statusResponse.baseurl,
             userId: statusResponse.ilink_user_id,
-            message: "✅ 与微信连接成功！",
+            message: "✅ 与拍灵连接成功！",
           };
         }
       }

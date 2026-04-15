@@ -7,23 +7,37 @@ import { loadConfigRouteTag } from "../auth/accounts.js";
 import { logger } from "../util/logger.js";
 import { redactBody, redactUrl } from "../util/redact.js";
 
+import {
+  buildPailingApiUrl,
+  type PailingApiRouting,
+  type PailingEndpointKey,
+} from "./api-routing.js";
 import type {
   BaseInfo,
   GetUploadUrlReq,
   GetUploadUrlResp,
   GetUpdatesReq,
   GetUpdatesResp,
+  PollPairingReq,
+  PollPairingResp,
   SendMessageReq,
   SendTypingReq,
+  StartPairingReq,
+  StartPairingResp,
   GetConfigResp,
 } from "./types.js";
 
+export type { PailingApiRouting, PailingEndpointKey } from "./api-routing.js";
+
 export type WeixinApiOptions = {
+  /** API origin only (`scheme://host:port`). Paths come from `apiRouting`. */
   baseUrl: string;
   token?: string;
   timeoutMs?: number;
   /** Long-poll timeout for getUpdates (server may hold the request up to this). */
   longPollTimeoutMs?: number;
+  /** When set, builds URLs as `baseUrl` + `apiPathPrefix` + endpoint segment (or overrides). */
+  apiRouting?: PailingApiRouting;
 };
 
 // ---------------------------------------------------------------------------
@@ -168,22 +182,20 @@ export async function apiGetFetch(params: {
  * Returns the raw response text on success; throws on HTTP error or timeout.
  */
 async function apiPostFetch(params: {
-  baseUrl: string;
-  endpoint: string;
+  url: string;
   body: string;
   token?: string;
   timeoutMs: number;
   label: string;
 }): Promise<string> {
-  const base = ensureTrailingSlash(params.baseUrl);
-  const url = new URL(params.endpoint, base);
+  const url = params.url;
   const hdrs = buildHeaders({ token: params.token, body: params.body });
-  logger.debug(`POST ${redactUrl(url.toString())} body=${redactBody(params.body)}`);
+  logger.debug(`POST ${redactUrl(url)} body=${redactBody(params.body)}`);
 
   const controller = new AbortController();
   const t = setTimeout(() => controller.abort(), params.timeoutMs);
   try {
-    const res = await fetch(url.toString(), {
+    const res = await fetch(url, {
       method: "POST",
       headers: hdrs,
       body: params.body,
@@ -202,6 +214,10 @@ async function apiPostFetch(params: {
   }
 }
 
+function resolveUrl(opts: WeixinApiOptions, key: PailingEndpointKey): string {
+  return buildPailingApiUrl(opts.baseUrl, opts.apiRouting, key);
+}
+
 /**
  * Long-poll getUpdates. Server should hold the request until new messages or timeout.
  *
@@ -213,13 +229,16 @@ export async function getUpdates(
     baseUrl: string;
     token?: string;
     timeoutMs?: number;
+    apiRouting?: PailingApiRouting;
   },
 ): Promise<GetUpdatesResp> {
   const timeout = params.timeoutMs ?? DEFAULT_LONG_POLL_TIMEOUT_MS;
   try {
     const rawText = await apiPostFetch({
-      baseUrl: params.baseUrl,
-      endpoint: "ilink/bot/getupdates",
+      url: resolveUrl(
+        { baseUrl: params.baseUrl, apiRouting: params.apiRouting },
+        "pull_updates",
+      ),
       body: JSON.stringify({
         get_updates_buf: params.get_updates_buf ?? "",
         base_info: buildBaseInfo(),
@@ -245,8 +264,7 @@ export async function getUploadUrl(
   params: GetUploadUrlReq & WeixinApiOptions,
 ): Promise<GetUploadUrlResp> {
   const rawText = await apiPostFetch({
-    baseUrl: params.baseUrl,
-    endpoint: "ilink/bot/getuploadurl",
+    url: resolveUrl(params, "get_upload_url"),
     body: JSON.stringify({
       filekey: params.filekey,
       media_type: params.media_type,
@@ -274,8 +292,7 @@ export async function sendMessage(
   params: WeixinApiOptions & { body: SendMessageReq },
 ): Promise<void> {
   await apiPostFetch({
-    baseUrl: params.baseUrl,
-    endpoint: "ilink/bot/sendmessage",
+    url: resolveUrl(params, "send_message"),
     body: JSON.stringify({ ...params.body, base_info: buildBaseInfo() }),
     token: params.token,
     timeoutMs: params.timeoutMs ?? DEFAULT_API_TIMEOUT_MS,
@@ -288,8 +305,7 @@ export async function getConfig(
   params: WeixinApiOptions & { ilinkUserId: string; contextToken?: string },
 ): Promise<GetConfigResp> {
   const rawText = await apiPostFetch({
-    baseUrl: params.baseUrl,
-    endpoint: "ilink/bot/getconfig",
+    url: resolveUrl(params, "get_config"),
     body: JSON.stringify({
       ilink_user_id: params.ilinkUserId,
       context_token: params.contextToken,
@@ -308,11 +324,44 @@ export async function sendTyping(
   params: WeixinApiOptions & { body: SendTypingReq },
 ): Promise<void> {
   await apiPostFetch({
-    baseUrl: params.baseUrl,
-    endpoint: "ilink/bot/sendtyping",
+    url: resolveUrl(params, "send_typing"),
     body: JSON.stringify({ ...params.body, base_info: buildBaseInfo() }),
     token: params.token,
     timeoutMs: params.timeoutMs ?? DEFAULT_CONFIG_TIMEOUT_MS,
     label: "sendTyping",
   });
+}
+
+export async function startPairing(
+  params: WeixinApiOptions & { body: StartPairingReq },
+): Promise<StartPairingResp> {
+  const rawText = await apiPostFetch({
+    url: resolveUrl(params, "start_pairing"),
+    body: JSON.stringify({ ...params.body, base_info: buildBaseInfo() }),
+    token: params.token,
+    timeoutMs: params.timeoutMs ?? DEFAULT_CONFIG_TIMEOUT_MS,
+    label: "startPairing",
+  });
+  return JSON.parse(rawText) as StartPairingResp;
+}
+
+export async function pollPairing(
+  params: WeixinApiOptions & { body: PollPairingReq },
+): Promise<PollPairingResp> {
+  try {
+    const rawText = await apiPostFetch({
+      url: resolveUrl(params, "poll_pairing"),
+      body: JSON.stringify({ ...params.body, base_info: buildBaseInfo() }),
+      token: params.token,
+      timeoutMs: params.timeoutMs ?? DEFAULT_LONG_POLL_TIMEOUT_MS,
+      label: "pollPairing",
+    });
+    return JSON.parse(rawText) as PollPairingResp;
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      logger.debug("pollPairing: client-side timeout, returning wait");
+      return { status: "wait" };
+    }
+    throw err;
+  }
 }

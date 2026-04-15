@@ -4,13 +4,23 @@ import path from "node:path";
 import { normalizeAccountId } from "openclaw/plugin-sdk/account-id";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/core";
 
+import {
+  DEFAULT_API_PATH_PREFIX,
+  type PailingApiRouting,
+  type PailingEndpointsOverrides,
+  normalizePailingApiOrigin,
+} from "../api/api-routing.js";
 import { getWeixinRuntime } from "../runtime.js";
 import { resolveStateDir } from "../storage/state-dir.js";
 import { resolveFrameworkAllowFromPath } from "./pairing.js";
 import { logger } from "../util/logger.js";
 
+/** @deprecated Legacy Tencent gateway origin; not used as a default for Pailing API URLs. */
 export const DEFAULT_BASE_URL = "https://ilinkai.weixin.qq.com";
 export const CDN_BASE_URL = "https://novac2c.cdn.weixin.qq.com/c2c";
+
+const CHANNEL_KEY_PRIMARY = "openclaw-pailing";
+const CHANNEL_KEY_LEGACY = "openclaw-weixin";
 
 
 // ---------------------------------------------------------------------------
@@ -252,7 +262,7 @@ function resolveConfigPath(): string {
 /**
  * Read `routeTag` from openclaw.json (for callers without an `OpenClawConfig` object).
  * Checks per-account `channels.<id>.accounts[accountId].routeTag` first, then section-level
- * `channels.<id>.routeTag`. Matches `feat_weixin_extension` behavior; channel key is `"openclaw-weixin"`.
+ * `channels.<id>.routeTag`. Channel key prefers `"openclaw-pailing"`, then `"openclaw-weixin"`.
  *
  * The config is cached after the first read since routeTag does not change at runtime.
  */
@@ -266,7 +276,10 @@ function loadRouteTagSection(): Record<string, unknown> | null {
     const raw = fs.readFileSync(configPath, "utf-8");
     const cfg = JSON.parse(raw) as Record<string, unknown>;
     const channels = cfg.channels as Record<string, unknown> | undefined;
-    const section = (channels?.["openclaw-weixin"] as Record<string, unknown>) ?? null;
+    const section =
+      (channels?.[CHANNEL_KEY_PRIMARY] as Record<string, unknown>) ??
+      (channels?.[CHANNEL_KEY_LEGACY] as Record<string, unknown>) ??
+      null;
     cachedRouteTagSection = section;
     return section;
   } catch {
@@ -291,7 +304,7 @@ export function loadConfigRouteTag(accountId?: string): string | undefined {
 }
 
 /**
- * Bump `channels.openclaw-weixin.channelConfigUpdatedAt` in openclaw.json on each successful login
+ * Bump `channels.openclaw-pailing.channelConfigUpdatedAt` in openclaw.json on each successful login
  * so the gateway reloads config from disk (no empty `accounts: {}` placeholder).
  */
 export async function triggerWeixinChannelReload(): Promise<void> {
@@ -299,12 +312,15 @@ export async function triggerWeixinChannelReload(): Promise<void> {
     const { loadConfig, writeConfigFile } = await import("openclaw/plugin-sdk/config-runtime");
     const cfg = loadConfig();
     const channels = (cfg.channels ?? {}) as Record<string, unknown>;
-    const existing = (channels["openclaw-weixin"] as Record<string, unknown> | undefined) ?? {};
+    const existing =
+      (channels[CHANNEL_KEY_PRIMARY] as Record<string, unknown> | undefined) ??
+      (channels[CHANNEL_KEY_LEGACY] as Record<string, unknown> | undefined) ??
+      {};
     const updated: OpenClawConfig = {
       ...cfg,
       channels: {
         ...channels,
-        "openclaw-weixin": {
+        [CHANNEL_KEY_PRIMARY]: {
           ...existing,
           channelConfigUpdatedAt: new Date().toISOString(),
         },
@@ -323,7 +339,9 @@ export async function triggerWeixinChannelReload(): Promise<void> {
 
 export type ResolvedWeixinAccount = {
   accountId: string;
+  /** API origin (`scheme://host:port`) for REST calls; paths come from `apiRouting`. */
   baseUrl: string;
+  apiRouting: PailingApiRouting;
   cdnBaseUrl: string;
   token?: string;
   enabled: boolean;
@@ -336,6 +354,10 @@ type WeixinAccountConfig = {
   name?: string;
   enabled?: boolean;
   cdnBaseUrl?: string;
+  /** Optional per-account API origin. */
+  baseUrl?: string;
+  apiPathPrefix?: string;
+  endpoints?: PailingEndpointsOverrides;
   /** Optional SKRouteTag source; read from openclaw.json when `accountId` is passed to `loadConfigRouteTag`. */
   routeTag?: number | string;
 };
@@ -344,7 +366,68 @@ type WeixinSectionConfig = WeixinAccountConfig & {
   accounts?: Record<string, WeixinAccountConfig>;
   /** Written on each successful login; see triggerWeixinChannelReload. */
   channelConfigUpdatedAt?: string;
+  apiBaseUrl?: string;
+  apiPathPrefix?: string;
+  endpoints?: PailingEndpointsOverrides;
 };
+
+/** Prefer `openclaw-pailing`, fall back to `openclaw-weixin` for migrated installs. */
+export function getChannelSection(cfg: OpenClawConfig): WeixinSectionConfig | undefined {
+  const channels = cfg.channels as Record<string, unknown> | undefined;
+  return (channels?.[CHANNEL_KEY_PRIMARY] ?? channels?.[CHANNEL_KEY_LEGACY]) as
+    | WeixinSectionConfig
+    | undefined;
+}
+
+/**
+ * Merge channel + per-account routing: account overrides win.
+ */
+export function resolvePailingChannelRouting(
+  cfg: OpenClawConfig,
+  accountId?: string,
+): PailingApiRouting {
+  const section = getChannelSection(cfg);
+  const id = accountId?.trim() ? normalizeAccountId(accountId.trim()) : "";
+  const accountCfg = id && section?.accounts?.[id] ? section.accounts[id] : undefined;
+
+  const apiPathPrefix =
+    accountCfg?.apiPathPrefix?.trim() ||
+    section?.apiPathPrefix?.trim() ||
+    DEFAULT_API_PATH_PREFIX;
+
+  const merged: PailingEndpointsOverrides = {
+    ...(section?.endpoints ?? {}),
+    ...(accountCfg?.endpoints ?? {}),
+  };
+  const endpoints = Object.keys(merged).length ? merged : undefined;
+
+  return { apiPathPrefix, endpoints };
+}
+
+/**
+ * Resolve API origin: env `PAILING_API_BASE_URL` → `channels.*.apiBaseUrl` → per-account `baseUrl` in config → stored account file `baseUrl`.
+ */
+export function resolvePailingApiOrigin(cfg: OpenClawConfig, accountId?: string): string {
+  const env = process.env.PAILING_API_BASE_URL?.trim();
+  if (env) return normalizePailingApiOrigin(env);
+
+  const section = getChannelSection(cfg);
+  if (section?.apiBaseUrl?.trim()) return normalizePailingApiOrigin(section.apiBaseUrl);
+
+  const id = accountId?.trim() ? normalizeAccountId(accountId.trim()) : "";
+  if (id) {
+    const accountCfg = section?.accounts?.[id];
+    if (accountCfg?.baseUrl?.trim()) return normalizePailingApiOrigin(accountCfg.baseUrl);
+
+    const data = loadWeixinAccount(id);
+    if (data?.baseUrl?.trim()) return normalizePailingApiOrigin(data.baseUrl);
+  }
+
+  throw new Error(
+    "pailing: missing API base URL. Set `channels.openclaw-pailing.apiBaseUrl` in openclaw.json, " +
+      "or set environment variable `PAILING_API_BASE_URL` (e.g. http://127.0.0.1:3000).",
+  );
+}
 
 /** List accountIds from the index file (written at QR login). */
 export function listWeixinAccountIds(_cfg: OpenClawConfig): string[] {
@@ -361,16 +444,19 @@ export function resolveWeixinAccount(
     throw new Error("weixin: accountId is required (no default account)");
   }
   const id = normalizeAccountId(raw);
-  const section = cfg.channels?.["openclaw-weixin"] as WeixinSectionConfig | undefined;
+  const section = getChannelSection(cfg);
   const accountCfg: WeixinAccountConfig = section?.accounts?.[id] ?? section ?? {};
 
   const accountData = loadWeixinAccount(id);
   const token = accountData?.token?.trim() || undefined;
-  const stateBaseUrl = accountData?.baseUrl?.trim() || "";
+
+  const baseUrl = resolvePailingApiOrigin(cfg, id);
+  const apiRouting = resolvePailingChannelRouting(cfg, id);
 
   return {
     accountId: id,
-    baseUrl: stateBaseUrl || DEFAULT_BASE_URL,
+    baseUrl,
+    apiRouting,
     cdnBaseUrl: accountCfg.cdnBaseUrl?.trim() || CDN_BASE_URL,
     token,
     enabled: accountCfg.enabled !== false,

@@ -7,9 +7,9 @@ import { WeixinConfigSchema } from "./src/config/config-schema.js";
 import { setWeixinRuntime } from "./src/runtime.js";
 
 export default {
-  id: "openclaw-weixin",
-  name: "Weixin",
-  description: "Weixin channel (getUpdates long-poll + sendMessage)",
+  id: "openclaw-pailing",
+  name: "Pailing",
+  description: "Pailing channel (getUpdates long-poll + sendMessage)",
   configSchema: buildChannelConfigSchema(WeixinConfigSchema),
   register(api: OpenClawPluginApi) {
     // Fail-fast: reject incompatible host versions before any side-effects.

@@ -1,12 +1,46 @@
 {
-  "id": "openclaw-weixin",
+  "id": "openclaw-pailing",
   "version": "2.1.7",
   "channels": [
-    "openclaw-weixin"
+    "openclaw-pailing"
   ],
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
-    "properties": {}
+    "properties": {
+      "apiBaseUrl": {
+        "type": "string",
+        "description": "Pailing API origin (scheme://host:port). Override with env PAILING_API_BASE_URL."
+      },
+      "apiPathPrefix": {
+        "type": "string",
+        "default": "/api/openclaw-channel",
+        "description": "Path prefix before each endpoint segment."
+      },
+      "endpoints": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "start_pairing": { "type": "string" },
+          "poll_pairing": { "type": "string" },
+          "pull_updates": { "type": "string" },
+          "send_message": { "type": "string" },
+          "get_config": { "type": "string" },
+          "send_typing": { "type": "string" },
+          "get_upload_url": { "type": "string" }
+        },
+        "description": "Optional overrides for path segments under apiPathPrefix."
+      },
+      "accounts": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "channelConfigUpdatedAt": { "type": "string" },
+      "name": { "type": "string" },
+      "enabled": { "type": "boolean" },
+      "baseUrl": { "type": "string" },
+      "cdnBaseUrl": { "type": "string" },
+      "routeTag": { "type": "number" }
+    }
   }
 }
