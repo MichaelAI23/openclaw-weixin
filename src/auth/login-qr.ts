@@ -29,6 +29,13 @@ export const DEFAULT_ILINK_BOT_TYPE = "3";
 
 const activeLogins = new Map<string, ActiveLogin>();
 
+function buildPairingQrContent(pairingId: string): string {
+  const id = pairingId.trim();
+  if (!id) throw new Error("missing pairing_id");
+  // Must contain `pairing_id=` so mobile app can parse it reliably.
+  return `manusapp://ai-agent-pair?pairing_id=${encodeURIComponent(id)}`;
+}
+
 interface QRCodeResponse {
   pairing_id?: string;
   qrcode?: string;
@@ -147,23 +154,23 @@ export async function startWeixinLoginWithQr(opts: {
       apiRouting: opts.apiRouting,
       body: { bot_type: botType, session_key: sessionKey, force: opts.force },
     });
-    const qrcode = qrResponse.qrcode ?? qrResponse.pairing_id ?? "";
-    const qrcodeUrl = qrResponse.qrcode_url ?? qrResponse.qrcode_img_content ?? "";
-    if (!qrcode || !qrcodeUrl) {
+    const pairingId = qrResponse.pairing_id?.trim() || "";
+    const qrcode = qrResponse.qrcode ?? pairingId;
+    if (!pairingId) {
       return {
-        message: qrResponse.message ?? "Failed to start pairing: missing qrcode payload",
+        message: qrResponse.message ?? "Failed to start pairing: missing pairing_id",
         sessionKey,
       };
     }
+    const qrcodeUrl = buildPairingQrContent(pairingId);
     logger.info(
       `QR code received, qrcode=${redactToken(qrcode)} imgContentLen=${qrcodeUrl.length}`,
     );
-    logger.info(`二维码链接: ${qrcodeUrl}`);
 
     const login: ActiveLogin = {
       sessionKey,
       id: randomUUID(),
-      pairingId: qrResponse.pairing_id,
+      pairingId,
       qrcode,
       qrcodeUrl,
       startedAt: Date.now(),
@@ -274,9 +281,13 @@ export async function waitForWeixinLogin(opts: {
               botType,
               activeLogin.apiRouting,
             );
-            activeLogin.pairingId = qrResponse.pairing_id;
-            activeLogin.qrcode = qrResponse.qrcode ?? qrResponse.pairing_id ?? activeLogin.qrcode;
-            activeLogin.qrcodeUrl = qrResponse.qrcode_url ?? qrResponse.qrcode_img_content ?? activeLogin.qrcodeUrl;
+            const pairingId = qrResponse.pairing_id?.trim() || "";
+            if (!pairingId) {
+              throw new Error("refresh QR failed: missing pairing_id");
+            }
+            activeLogin.pairingId = pairingId;
+            activeLogin.qrcode = qrResponse.qrcode ?? pairingId;
+            activeLogin.qrcodeUrl = buildPairingQrContent(pairingId);
             activeLogin.startedAt = Date.now();
             scannedPrinted = false;
             logger.info(`waitForWeixinLogin: new QR code obtained qrcode=${redactToken(activeLogin.qrcode)}`);
@@ -284,11 +295,15 @@ export async function waitForWeixinLogin(opts: {
             try {
               const qrterm = await import("qrcode-terminal");
               qrterm.default.generate(activeLogin.qrcodeUrl, { small: true });
-              process.stdout.write(`如果二维码未能成功展示，请用浏览器打开以下链接扫码：\n`);
-              process.stdout.write(`${activeLogin.qrcodeUrl}\n`);
             } catch {
-              process.stdout.write(`二维码未加载成功，请用浏览器打开以下链接扫码：\n`);
-              process.stdout.write(`${activeLogin.qrcodeUrl}\n`);
+              process.stdout.write(
+                `❌ 当前环境无法渲染二维码。请在支持终端渲染的环境运行登录命令（本地 Terminal/iTerm）。\n`,
+              );
+              return {
+                connected: false,
+                message:
+                  "当前环境无法渲染二维码。请在支持终端渲染的环境运行登录命令（本地 Terminal/iTerm）。",
+              };
             }
           } catch (refreshErr) {
             logger.error(`waitForWeixinLogin: failed to refresh QR code: ${String(refreshErr)}`);

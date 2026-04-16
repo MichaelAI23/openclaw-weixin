@@ -1,15 +1,25 @@
 {
-  "name": "@michaelai23/openclaw-pailing",
-  "version": "2.1.7",
+  "name": "@pailngtech/openclaw-pailing",
+  "version": "2.1.11",
   "description": "OpenClaw Pailing channel",
   "license": "MIT",
   "author": "Tencent",
   "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "openclaw-pailing": "./dist/cli/openclaw-pailing.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
   "files": [
-    "src/",
-    "!src/**/*.test.ts",
-    "!src/**/node_modules/",
-    "index.ts",
+    "dist/",
     "openclaw.plugin.json",
     "README.md",
     "README.zh_CN.md",
@@ -19,7 +29,8 @@
   "scripts": {
     "test": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
-    "build": "tsc",
+    "build": "tsc -p tsconfig.json",
+    "pack:check": "npm pack --dry-run",
     "prepublishOnly": "npm run typecheck && npm run build"
   },
   "engines": {
@@ -38,7 +49,7 @@
   },
   "openclaw": {
     "extensions": [
-      "./index.ts"
+      "./dist/index.js"
     ],
     "channel": {
       "id": "openclaw-pailing",
@@ -50,7 +61,7 @@
       "order": 75
     },
     "install": {
-      "npmSpec": "@michaelai23/openclaw-pailing",
+      "npmSpec": "@pailngtech/openclaw-pailing",
       "defaultChoice": "npm",
       "minHostVersion": ">=2026.3.22"
     }

@@ -302,17 +302,17 @@ export const weixinPlugin: ChannelPlugin<ResolvedWeixinAccount> = {
         await new Promise<void>((resolve) => {
           qrcodeterminal.default.generate(startResult.qrcodeUrl!, { small: true }, (qr: string) => {
             console.log(qr);
-            log(`如果二维码未能成功展示，请用浏览器打开以下链接扫码：`);
-            log(startResult.qrcodeUrl!);
             resolve();
           });
         });
       } catch (err) {
         logger.warn(
-          `auth.login: qrcode-terminal unavailable, falling back to URL err=${String(err)}`,
+          `auth.login: qrcode-terminal unavailable err=${String(err)}`,
         );
-        log(`二维码未加载成功，请用浏览器打开以下链接扫码：`);
-        log(startResult.qrcodeUrl!);
+        const msg =
+          "当前环境无法渲染二维码。请在支持终端渲染的环境运行登录命令（本地 Terminal/iTerm）。";
+        log(`❌ ${msg}`);
+        throw new Error(msg);
       }
 
       const loginTimeoutMs = 480_000;

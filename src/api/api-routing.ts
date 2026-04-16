@@ -19,7 +19,7 @@ export type PailingApiRouting = {
   endpoints?: PailingEndpointsOverrides;
 };
 
-export const DEFAULT_API_PATH_PREFIX = "/api/openclaw-channel";
+export const DEFAULT_API_PATH_PREFIX = "/api/ai-agent-channel";
 
 /** Default segment names appended after `apiPathPrefix`. */
 export const DEFAULT_PAILING_ENDPOINT_SEGMENTS: Record<PailingEndpointKey, string> = {

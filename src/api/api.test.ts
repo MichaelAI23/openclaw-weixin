@@ -50,7 +50,7 @@ describe("getUpdates", () => {
     mockFetch.mockResolvedValueOnce(mockResponse(resp));
     const result = await getUpdates({
       baseUrl: "http://127.0.0.1:3000",
-      apiRouting: { apiPathPrefix: "/api/openclaw-channel" },
+      apiRouting: { apiPathPrefix: "/api/ai-agent-channel" },
       get_updates_buf: "old-buf",
       token: "tok",
     });
@@ -58,7 +58,7 @@ describe("getUpdates", () => {
     expect(result.msgs).toHaveLength(1);
     expect(mockFetch).toHaveBeenCalledOnce();
     const [url, opts] = mockFetch.mock.calls[0];
-    expect(url).toBe("http://127.0.0.1:3000/api/openclaw-channel/pull_updates");
+    expect(url).toBe("http://127.0.0.1:3000/api/ai-agent-channel/pull_updates");
     expect(opts.method).toBe("POST");
   });
 
@@ -103,10 +103,10 @@ describe("getUpdates", () => {
     mockFetch.mockResolvedValueOnce(mockResponse({ ret: 0 }));
     await getUpdates({
       baseUrl: "https://api.example.com",
-      apiRouting: { apiPathPrefix: "/api/openclaw-channel" },
+      apiRouting: { apiPathPrefix: "/api/ai-agent-channel" },
     });
     const [url] = mockFetch.mock.calls[0];
-    expect(url).toBe("https://api.example.com/api/openclaw-channel/pull_updates");
+    expect(url).toBe("https://api.example.com/api/ai-agent-channel/pull_updates");
   });
 });
 

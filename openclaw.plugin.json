@@ -1,6 +1,6 @@
 {
   "id": "openclaw-pailing",
-  "version": "2.1.7",
+  "version": "2.1.11",
   "channels": [
     "openclaw-pailing"
   ],
@@ -14,7 +14,7 @@
       },
       "apiPathPrefix": {
         "type": "string",
-        "default": "/api/openclaw-channel",
+        "default": "/api/ai-agent-channel",
         "description": "Path prefix before each endpoint segment."
       },
       "endpoints": {

@@ -4,7 +4,7 @@ import { WeixinConfigSchema } from "./config-schema.js";
 describe("WeixinConfigSchema", () => {
   it("parses minimal config with defaults", () => {
     const result = WeixinConfigSchema.parse({});
-    expect(result.apiPathPrefix).toBe("/api/openclaw-channel");
+    expect(result.apiPathPrefix).toBe("/api/ai-agent-channel");
     expect(result.cdnBaseUrl).toBe("https://novac2c.cdn.weixin.qq.com/c2c");
   });
 

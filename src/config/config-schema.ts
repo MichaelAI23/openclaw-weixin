@@ -40,7 +40,7 @@ export const WeixinConfigSchema = weixinAccountSchema.extend({
    * Required for requests unless set via env or per-account `baseUrl`.
    */
   apiBaseUrl: z.string().optional(),
-  /** Path prefix prepended before each endpoint segment (default `/api/openclaw-channel`). */
+  /** Path prefix prepended before each endpoint segment (default `/api/ai-agent-channel`). */
   apiPathPrefix: z.string().default(DEFAULT_API_PATH_PREFIX),
   /** Override individual endpoint path segments (relative to `apiPathPrefix`). */
   endpoints: pailingEndpointsSchema,

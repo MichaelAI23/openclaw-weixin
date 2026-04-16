@@ -20,6 +20,10 @@ vi.mock("openclaw/plugin-sdk", () => ({
   withFileLock: mockWithFileLock,
 }));
 
+vi.mock("openclaw/plugin-sdk/infra-runtime", () => ({
+  withFileLock: mockWithFileLock,
+}));
+
 let tmpDir: string;
 
 beforeEach(() => {
